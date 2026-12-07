@@ -1,8 +1,24 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, Vibration, View } from 'react-native';
-import { Swipeable } from 'react-native-gesture-handler';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  Keyboard,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  Vibration,
+  View,
+  type ScrollViewInstance,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
+import ReanimatedSwipeable, {
+  type SwipeableMethods,
+  type SwipeableProps,
+} from 'react-native-gesture-handler/ReanimatedSwipeable';
+import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BarcodeScanModal } from '@/components/BarcodeScanModal';
@@ -11,6 +27,7 @@ import { QuantityStepper } from '@/components/QuantityStepper';
 import { ToastBar, type ToastTone } from '@/components/ToastBar';
 import { UndoButton } from '@/components/UndoButton';
 import { useInventory, type BarcodeOpResult } from '@/context/InventoryContext';
+import { useSettings } from '@/context/SettingsContext';
 import { formatBarcode } from '@/lib/barcodeFormat';
 import { formatTimestamp } from '@/lib/format';
 import { colors, elevation, press, radius, size, space, state, textScale, type, weight } from '@/theme';
@@ -41,14 +58,60 @@ function barcodeFailure(result: BarcodeOpResult): string | null {
   }
 }
 
+function SwipeActions({
+  dragX,
+  style,
+  children,
+}: {
+  dragX: SharedValue<number>;
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const animatedStyle = useAnimatedStyle(() => {
+    const visible = dragX.value < 0;
+    return {
+      opacity: visible ? 1 : 0,
+      pointerEvents: visible ? 'auto' : 'none',
+    };
+  }, [dragX]);
+
+  return <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>;
+}
+
+function SwipeableRow({
+  onRowWillOpen,
+  onRowClose,
+  ...props
+}: SwipeableProps & {
+  onRowWillOpen?: (swipeable: SwipeableMethods) => void;
+  onRowClose?: (swipeable: SwipeableMethods) => void;
+}) {
+  const rowRef = useRef<SwipeableMethods | null>(null);
+  return (
+    <ReanimatedSwipeable
+      {...props}
+      ref={rowRef}
+      onSwipeableWillOpen={(direction) => {
+        if (rowRef.current) onRowWillOpen?.(rowRef.current);
+        props.onSwipeableWillOpen?.(direction);
+      }}
+      onSwipeableClose={(direction) => {
+        if (rowRef.current) onRowClose?.(rowRef.current);
+        props.onSwipeableClose?.(direction);
+      }}
+    />
+  );
+}
+
 export default function ProductScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const productId = Array.isArray(params.id) ? params.id[0] : params.id;
   const insets = useSafeAreaInsets();
   const { products, adjustStock, undoLog, deleteProduct, addBarcode, replaceBarcode, removeBarcode, setPinned } =
     useInventory();
+  const { settings } = useSettings();
   const product = products.find((item) => item.id === productId);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   /** 「手动增减」面板在内容中的纵向位置，键盘弹出时据此把输入框滚进可视区。 */
   const adjustPanelY = useRef(0);
   /** 当前滚动位置，键盘弹出前先记下来，收起时原样退回。 */
@@ -64,7 +127,7 @@ export default function ProductScreen() {
   const [scanTarget, setScanTarget] = useState<ScanTarget | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   // 同一时刻只保留一行处于滑开状态，避免整页都是敞开的操作按钮。
-  const openRow = useRef<Swipeable | null>(null);
+  const openRow = useRef<SwipeableMethods | null>(null);
 
   useEffect(() => {
     if (!toast) return;
@@ -142,7 +205,12 @@ export default function ProductScreen() {
       return;
     }
     // 增加走标准深绿成功色；减少改用与「取消置顶」一致的蓝色调（白字），方向一眼可辨。
-    showToast(`库存已更新为 ${result.product.stock}`, delta < 0 ? 'info' : 'success', result.logId);
+    // 关闭撤回时不附带撤销入口，提示条只报库存结果。
+    showToast(
+      `库存已更新为 ${result.product.stock}`,
+      delta < 0 ? 'info' : 'success',
+      settings.undoWindowMs > 0 ? result.logId : undefined,
+    );
   };
 
   /** 按步进器里的数量执行一次增减（数量为 0 时拦截，避免提交空变动）。 */
@@ -281,14 +349,17 @@ export default function ProductScreen() {
             // 防呆：商品必须至少保留一个条码，只剩一个时删除按钮变灰并给出说明。
             const onlyOne = product.barcodes.length <= 1;
             return (
-              <Swipeable
+              <SwipeableRow
                 key={code}
-                onSwipeableOpen={(_direction, swipeable) => {
+                onRowWillOpen={(swipeable) => {
                   if (openRow.current && openRow.current !== swipeable) openRow.current.close();
                   openRow.current = swipeable;
                 }}
-                renderRightActions={(_progress, _dragX, swipeable) => (
-                  <View style={styles.swipeActions}>
+                onRowClose={(swipeable) => {
+                  if (openRow.current === swipeable) openRow.current = null;
+                }}
+                renderRightActions={(_progress, dragX, swipeable) => (
+                  <SwipeActions dragX={dragX} style={styles.swipeActions}>
                     <Pressable
                       style={({ pressed }) => [styles.action, styles.actionEdit, pressed && styles.pressed]}
                       onPress={() => {
@@ -324,7 +395,7 @@ export default function ProductScreen() {
                         删除
                       </Text>
                     </Pressable>
-                  </View>
+                  </SwipeActions>
                 )}
               >
                 <View style={styles.barcodeRow}>
@@ -333,7 +404,7 @@ export default function ProductScreen() {
                     {formatBarcode(code)}
                   </Text>
                 </View>
-              </Swipeable>
+              </SwipeableRow>
             );
           })}
           <Text maxFontSizeMultiplier={textScale.body} style={styles.barcodeHint}>左滑条码可修改或删除。</Text>
@@ -389,7 +460,7 @@ export default function ProductScreen() {
       </ScrollView>
 
       {/* 底部浮动提示：库存增减与条码相关的新增/修改/删除/防呆反馈全部走这里；
-          库存调整的提示右侧带「撤销」，可在 3 分钟内回退本次操作。 */}
+          库存调整的提示右侧带「撤销」，可回退本次操作（缓冲时间与开关由设置页控制）。 */}
       {toast ? (
         <ToastBar
           message={toast.message}

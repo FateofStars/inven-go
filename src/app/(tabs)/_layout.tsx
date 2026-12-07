@@ -1,8 +1,12 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Tabs } from 'expo-router';
+import { Tabs } from 'expo-router/js-tabs';
 import { StyleSheet, Text, type ColorValue } from 'react-native';
 
 import { colors, size, space, textScale, type, weight } from '@/theme';
+
+function resolveIconColor(color: ColorValue): string {
+  return typeof color === 'string' ? color : colors.muted;
+}
 
 /** Tab 栏高度固定，标签字号缩放需要封顶，否则大字号会把标签挤出栏位。 */
 function TabLabel({ color, label }: { color: ColorValue; label: string }) {
@@ -40,7 +44,7 @@ export default function TabLayout() {
           headerShown: false,
           tabBarLabel: ({ color }) => <TabLabel color={color} label="库存管理" />,
           tabBarIcon: ({ color, size: iconSize }) => (
-            <MaterialCommunityIcons name="warehouse" color={color} size={iconSize} />
+            <MaterialCommunityIcons name="warehouse" color={resolveIconColor(color)} size={iconSize} />
           ),
         }}
       />
@@ -51,7 +55,7 @@ export default function TabLayout() {
           headerShown: false,
           tabBarLabel: ({ color }) => <TabLabel color={color} label="日志" />,
           tabBarIcon: ({ color, size: iconSize }) => (
-            <MaterialCommunityIcons name="clipboard-text-clock-outline" color={color} size={iconSize} />
+            <MaterialCommunityIcons name="clipboard-text-clock-outline" color={resolveIconColor(color)} size={iconSize} />
           ),
         }}
       />
@@ -62,7 +66,7 @@ export default function TabLayout() {
           headerShown: false,
           tabBarLabel: ({ color }) => <TabLabel color={color} label="设置" />,
           tabBarIcon: ({ color, size: iconSize }) => (
-            <MaterialCommunityIcons name="cog-outline" color={color} size={iconSize} />
+            <MaterialCommunityIcons name="cog-outline" color={resolveIconColor(color)} size={iconSize} />
           ),
         }}
       />

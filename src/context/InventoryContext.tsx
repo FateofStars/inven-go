@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
+import { useSettings } from '@/context/SettingsContext';
 import { clearSnapshots } from '@/lib/backup';
 import { cleanBarcode } from '@/lib/barcodeFormat';
 import {
@@ -30,7 +31,6 @@ import {
   type DatabaseSummary,
 } from '@/lib/databases';
 import type { ImportMode, InventoryDatabase, LogEntry, Product } from '@/lib/types';
-import { UNDO_WINDOW_MS } from '@/lib/undo';
 
 type CommitResult<T> = { next: InventoryDatabase; result: T };
 
@@ -99,7 +99,7 @@ type InventoryContextValue = {
   replaceBarcode: (productId: string, previous: string, next: string) => Promise<BarcodeOpResult>;
   removeBarcode: (productId: string, barcode: string) => Promise<BarcodeOpResult>;
   adjustStock: (productId: string, delta: number) => Promise<AdjustResult>;
-  /** 撤销某条日志对应的操作：回退其影响并删除该条日志（仅创建后 3 分钟内有效）。 */
+  /** 撤销某条日志对应的操作：回退其影响并删除该条日志（缓冲时间与开关由设置页控制）。 */
   undoLog: (logId: string) => Promise<UndoResult>;
   deleteProduct: (productId: string) => Promise<DeleteResult>;
   /** 置顶 / 取消置顶；置顶时自动排到置顶区域末尾。 */
@@ -135,6 +135,9 @@ function normalizeQuantity(value: number | undefined): number {
 const EMPTY_REGISTRY: DatabaseRegistry = { version: 1, activeId: DEFAULT_DATABASE_ID, items: [] };
 
 export function InventoryProvider({ children }: { children: ReactNode }) {
+  const { settings } = useSettings();
+  /** 撤回缓冲时间由设置页统一管理，0 表示用户关闭了撤回功能。 */
+  const undoWindowMs = settings.undoWindowMs;
   const snapshotRef = useRef<InventoryDatabase>(emptyDatabase());
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   const registryRef = useRef<DatabaseRegistry>(EMPTY_REGISTRY);
@@ -509,7 +512,8 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
         const entry = current.logs.find((log) => log.id === logId);
         if (!entry) return { next: current, result: { ok: false as const, message: '该记录已不存在' } };
         if (!entry.undo) return { next: current, result: { ok: false as const, message: '该操作不支持撤销' } };
-        if (Date.now() - entry.timestamp > UNDO_WINDOW_MS) {
+        if (undoWindowMs <= 0) return { next: current, result: { ok: false as const, message: '撤回功能已关闭' } };
+        if (Date.now() - entry.timestamp > undoWindowMs) {
           return { next: current, result: { ok: false as const, message: '已超过可撤销时间' } };
         }
         const rollback = entry.undo;
@@ -538,7 +542,7 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
           result: { ok: true as const },
         };
       }),
-    [commit],
+    [commit, undoWindowMs],
   );
 
   const deleteProduct = useCallback(

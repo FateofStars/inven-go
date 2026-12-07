@@ -14,6 +14,7 @@ import {
   View,
   type GestureResponderEvent,
   type LayoutChangeEvent,
+  type ViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -21,6 +22,7 @@ import EmptyState from '@/components/EmptyState';
 import HandDrawnArrow from '@/components/HandDrawnArrow';
 import { ToastBar, type ToastTone } from '@/components/ToastBar';
 import { useInventory } from '@/context/InventoryContext';
+import { useSettings } from '@/context/SettingsContext';
 import type { Product } from '@/lib/types';
 import { colors, elevation, layout, press, radius, size, space, state, textScale, type, weight } from '@/theme';
 
@@ -95,6 +97,7 @@ function tapHaptic(duration: number) {
 
 export default function InventoryScreen() {
   const { products, reorderPinned } = useInventory();
+  const { settings } = useSettings();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -111,7 +114,7 @@ export default function InventoryScreen() {
   // 引导区整体右移，让文字左缘与箭头图片左缘对齐，同时箭尖仍落在第一个按钮中心。
   const calloutOffset = Math.max(0, (contentWidth - LIST_PADDING * 2) / 6 - ARROW_TIP_X);
 
-  const rootRef = useRef<View>(null);
+  const rootRef = useRef<ViewInstance>(null);
   const listRef = useRef<FlatList<Product>>(null);
   const dragRef = useRef<DragState | null>(null);
   const targetRef = useRef(0);
@@ -123,6 +126,8 @@ export default function InventoryScreen() {
   const capturedRef = useRef(false);
   const dragPos = useMemo(() => new Animated.ValueXY(), []);
   const lift = useMemo(() => new Animated.Value(0), []);
+  /** 快捷启动只在本次冷启动跳一次：从扫描页返回首页后不再重复弹出。 */
+  const quickStartLaunched = useRef(false);
 
   useEffect(() => {
     if (!toast) return;
@@ -138,6 +143,18 @@ export default function InventoryScreen() {
         setQuery('');
       };
     }, []),
+  );
+
+  // 快捷启动：冷启动首次落到首页时，把设置的页面压在首页之上。
+  // 扫描页自带「关闭」，返回即回到库存管理，与手动进入的层级一致。
+  useFocusEffect(
+    useCallback(() => {
+      if (quickStartLaunched.current) return;
+      quickStartLaunched.current = true;
+      if (settings.quickStartEnabled) {
+        router.push(`/scan/${settings.quickStartPage ?? 'inbound'}`);
+      }
+    }, [settings.quickStartEnabled, settings.quickStartPage]),
   );
 
   const keyword = query.trim().toLowerCase();
@@ -376,7 +393,7 @@ export default function InventoryScreen() {
           />
         ))}
       </View>
-    ) : null;
+    ) : undefined;
 
   return (
     <View
@@ -468,7 +485,7 @@ export default function InventoryScreen() {
           scrollEnabled={draggingId === null}
           ListHeaderComponent={listHeader}
           ListEmptyComponent={
-            pinnedCount > 0 ? null : noMatch ? (
+            pinnedCount > 0 ? undefined : noMatch ? (
               <EmptyState
                 icon="magnify-close"
                 title={`未找到名称包含“${query.trim()}”的商品`}
@@ -479,7 +496,7 @@ export default function InventoryScreen() {
               />
             ) : products.length === 0 ? (
               <EmptyState icon="archive-outline" title="仓库目前还是空的" description="在此登记的商品将以双列卡片展示。" />
-            ) : null
+            ) : undefined
           }
           renderItem={({ item }) => (
             <Pressable

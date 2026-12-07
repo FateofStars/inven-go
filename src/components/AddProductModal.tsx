@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 
 import { QuantityStepper } from '@/components/QuantityStepper';
 import { SheetModal } from '@/components/SheetModal';
@@ -56,7 +56,7 @@ export function AddProductModal({
   onSubmit,
 }: AddProductModalProps) {
   const [listOpen, setListOpen] = useState(true);
-  const formRef = useRef<ScrollView>(null);
+  const formRef = useRef<ScrollViewInstance>(null);
   /** 「产品名称」在表单里的纵向位置：聚焦时把它滚到最上方，让下方的搜索结果一起露出来。 */
   const nameFieldY = useRef(0);
   const filtered = useMemo(() => {

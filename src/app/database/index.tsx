@@ -4,7 +4,7 @@ import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Stack, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -13,8 +13,15 @@ import {
   Text,
   TextInput,
   View,
+  type ScrollViewInstance,
+  type StyleProp,
+  type ViewStyle,
 } from 'react-native';
-import { Swipeable } from 'react-native-gesture-handler';
+import ReanimatedSwipeable, {
+  type SwipeableMethods,
+  type SwipeableProps,
+} from 'react-native-gesture-handler/ReanimatedSwipeable';
+import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CenterCard } from '@/components/CenterCard';
@@ -100,6 +107,57 @@ type ToastState = {
   actionHint?: string;
 };
 
+/**
+ * ReanimatedSwipeable 的左右动作层均为 absoluteFill 同层叠放且默认不隐藏未激活的一侧；
+ * 这里根据卡片实时横向位移（dragX）仅显示当前滑出方向的动作组，避免左右按钮互相重叠与透出。
+ */
+function SwipeActions({
+  side,
+  dragX,
+  style,
+  children,
+}: {
+  side: 'left' | 'right';
+  dragX: SharedValue<number>;
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const animatedStyle = useAnimatedStyle(() => {
+    const visible = side === 'left' ? dragX.value > 0 : dragX.value < 0;
+    return {
+      opacity: visible ? 1 : 0,
+      pointerEvents: visible ? 'auto' : 'none',
+    };
+  }, [dragX, side]);
+
+  return <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>;
+}
+
+function SwipeableRow({
+  onRowWillOpen,
+  onRowClose,
+  ...props
+}: SwipeableProps & {
+  onRowWillOpen?: (swipeable: SwipeableMethods) => void;
+  onRowClose?: (swipeable: SwipeableMethods) => void;
+}) {
+  const rowRef = useRef<SwipeableMethods | null>(null);
+  return (
+    <ReanimatedSwipeable
+      {...props}
+      ref={rowRef}
+      onSwipeableWillOpen={(direction) => {
+        if (rowRef.current) onRowWillOpen?.(rowRef.current);
+        props.onSwipeableWillOpen?.(direction);
+      }}
+      onSwipeableClose={(direction) => {
+        if (rowRef.current) onRowClose?.(rowRef.current);
+        props.onSwipeableClose?.(direction);
+      }}
+    />
+  );
+}
+
 export default function DatabaseScreen() {
   const {
     databases,
@@ -116,9 +174,9 @@ export default function DatabaseScreen() {
     applyMigratedLogs,
   } = useInventory();
   const insets = useSafeAreaInsets();
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   /** 同一时刻只保留一行处于滑开状态。 */
-  const openRow = useRef<Swipeable | null>(null);
+  const openRow = useRef<SwipeableMethods | null>(null);
 
   /** 当前操作的数据库：导入、导出、删除严格只作用于它，避免误操作到别的库。 */
   const [target, setTarget] = useState<DatabaseSummary | null>(null);
@@ -800,17 +858,20 @@ export default function DatabaseScreen() {
           const iconColor = active ? colors.green : colors.muted;
           const soft = active ? colors.greenSoft : colors.bg;
           return (
-            <Swipeable
+            <SwipeableRow
               key={item.id}
               // 容器会裁掉溢出内容，留出上下内边距给卡片阴影，避免阴影被削掉。
               containerStyle={styles.swipeRow}
-              onSwipeableOpen={(_direction, swipeable) => {
+              onRowWillOpen={(swipeable) => {
                 if (openRow.current && openRow.current !== swipeable) openRow.current.close();
                 openRow.current = swipeable;
               }}
+              onRowClose={(swipeable) => {
+                if (openRow.current === swipeable) openRow.current = null;
+              }}
               // 向右滑动：左侧滑出「导入 / 导出」，只作用于这一座数据库。
-              renderLeftActions={(_progress, _dragX, swipeable) => (
-                <View style={styles.swipeActions}>
+              renderLeftActions={(_progress, dragX, swipeable) => (
+                <SwipeActions side="left" dragX={dragX} style={styles.swipeActions}>
                   <SwipeAction
                     icon="database-import-outline"
                     label="导入数据库"
@@ -835,11 +896,11 @@ export default function DatabaseScreen() {
                       openExport(item);
                     }}
                   />
-                </View>
+                </SwipeActions>
               )}
               // 向左滑动：右侧滑出「修改名称 / 删除数据库」。
-              renderRightActions={(_progress, _dragX, swipeable) => (
-                <View style={styles.swipeActions}>
+              renderRightActions={(_progress, dragX, swipeable) => (
+                <SwipeActions side="right" dragX={dragX} style={styles.swipeActions}>
                   <SwipeAction
                     icon="pencil-outline"
                     label="修改名称"
@@ -870,7 +931,7 @@ export default function DatabaseScreen() {
                       setAskDelete(true);
                     }}
                   />
-                </View>
+                </SwipeActions>
               )}
             >
               <Pressable
@@ -900,7 +961,7 @@ export default function DatabaseScreen() {
                   </Text>
                 </View>
               </Pressable>
-            </Swipeable>
+            </SwipeableRow>
           );
         })}
 

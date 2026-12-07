@@ -4,12 +4,14 @@ import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { InventoryProvider, useInventory } from '@/context/InventoryContext';
+import { SettingsProvider, useSettings } from '@/context/SettingsContext';
 import { colors, weight } from '@/theme';
 
 function RootNavigator() {
   const { ready } = useInventory();
+  const { ready: settingsReady } = useSettings();
 
-  if (!ready) {
+  if (!ready || !settingsReady) {
     return (
       <View style={styles.loading}>
         <ActivityIndicator size="large" color={colors.teal} />
@@ -41,10 +43,12 @@ export default function RootLayout() {
   return (
     // 商品详情页的条码左滑操作依赖手势系统，安卓必须在根部提供 GestureHandlerRootView。
     <GestureHandlerRootView style={styles.root}>
-      <InventoryProvider>
-        <StatusBar style="dark" />
-        <RootNavigator />
-      </InventoryProvider>
+      <SettingsProvider>
+        <InventoryProvider>
+          <StatusBar style="dark" />
+          <RootNavigator />
+        </InventoryProvider>
+      </SettingsProvider>
     </GestureHandlerRootView>
   );
 }

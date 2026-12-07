@@ -45,6 +45,7 @@
 
 - Deepseek-v4.1-Flash
 - Gemini-3.8-Flash
+- Gemini-4-Carbon
 - GPT-image-2.5-sunburst
 
 ## 开源许可证

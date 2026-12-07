@@ -1,12 +1,12 @@
 import { Stack } from 'expo-router';
 import { useRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 
 import { CHANGELOG_DATA } from '@/constants/changelog';
 import { colors, elevation, layout, press, radius, space, textScale, type, weight } from '@/theme';
 
 export default function ChangelogScreen() {
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
 
   /** 点标题平滑回到页面顶部。 */
   const scrollToTop = () => {

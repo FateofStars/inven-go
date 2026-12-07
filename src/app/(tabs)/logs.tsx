@@ -8,6 +8,7 @@ import EmptyState from '@/components/EmptyState';
 import { ToastBar, type ToastTone } from '@/components/ToastBar';
 import { UndoButton } from '@/components/UndoButton';
 import { useInventory } from '@/context/InventoryContext';
+import { useSettings } from '@/context/SettingsContext';
 import { formatBarcodeInText } from '@/lib/barcodeFormat';
 import { formatTimestamp } from '@/lib/format';
 import { formatLogDetail, type LogEntry, type LogType } from '@/lib/types';
@@ -63,6 +64,9 @@ function rangeStart(range: TimeRange): number {
 
 export default function LogsScreen() {
   const { logs, undoLog } = useInventory();
+  const { settings } = useSettings();
+  /** 撤回缓冲时间由设置页控制，0 表示已关闭撤回。 */
+  const undoWindowMs = settings.undoWindowMs;
   const insets = useSafeAreaInsets();
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -80,7 +84,10 @@ export default function LogsScreen() {
   }, [toast]);
 
   // 只存在可撤销日志时才逐秒心跳；全部到期后立刻停表，列表不再无谓重渲染。
-  const hasUndoable = useMemo(() => logs.some((entry) => undoRemaining(entry, now) > 0), [logs, now]);
+  const hasUndoable = useMemo(
+    () => logs.some((entry) => undoRemaining(entry, now, undoWindowMs) > 0),
+    [logs, now, undoWindowMs],
+  );
 
   useEffect(() => {
     if (!hasUndoable) return;
@@ -271,7 +278,9 @@ export default function LogsScreen() {
             />
           )
         }
-        renderItem={({ item }) => <LogRow entry={item} now={now} onUndo={handleUndo} />}
+        renderItem={({ item }) => (
+          <LogRow entry={item} now={now} undoWindowMs={undoWindowMs} onUndo={handleUndo} />
+        )}
       />
 
       {toast ? <ToastBar message={toast.message} tone={toast.tone} bottom={space.xl} /> : null}
@@ -292,9 +301,19 @@ function FilterChip({ label, active, onPress }: { label: string; active: boolean
   );
 }
 
-function LogRow({ entry, now, onUndo }: { entry: LogEntry; now: number; onUndo: (logId: string) => void }) {
+function LogRow({
+  entry,
+  now,
+  undoWindowMs,
+  onUndo,
+}: {
+  entry: LogEntry;
+  now: number;
+  undoWindowMs: number;
+  onUndo: (logId: string) => void;
+}) {
   const palette = tone[entry.type];
-  const remaining = undoRemaining(entry, now);
+  const remaining = undoRemaining(entry, now, undoWindowMs);
   return (
     <View style={styles.row}>
       <View style={styles.rowMain}>
